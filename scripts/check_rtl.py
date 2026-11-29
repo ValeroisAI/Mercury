@@ -23,6 +23,7 @@ CHECKS = (
     "check_stme_fp8_dot_rtl.py",
     "check_stme_fp8_dot_reset_rtl.py",
 )
+SIMULATIONS = ("check_sram_full_load.py", "check_fpga_cluster_rtl.py", "check_fpga_cluster_oracle.py")
 
 
 def main() -> int:
@@ -33,7 +34,7 @@ def main() -> int:
         help="Check every FP8 product and the full 128-term boundary. Use 16,384 seeded samples per FMA datapath.",
     )
     parser.add_argument("--fpga", action="store_true", help="Also map the prototype blocks onto UltraScale+.")
-    parser.add_argument("--simulation", action="store_true", help="Also simulate full SRAM load and the FPGA BRAM integration with Icarus Verilog.")
+    parser.add_argument("--simulation", action="store_true", help="Also run the SRAM and FPGA cluster simulations with Icarus Verilog.")
     args = parser.parse_args()
     executable = shutil.which(args.yosys) if args.yosys else None
     if executable is None:
@@ -54,12 +55,14 @@ def main() -> int:
         ).returncode
         if code:
             return code
-    if args.simulation:
-        code = subprocess.run([sys.executable, str(ROOT / "scripts" / "check_sram_full_load.py")],
+    simulations = SIMULATIONS if args.simulation else ()
+    for simulation in simulations:
+        print(f"\n{simulation}", flush=True)
+        code = subprocess.run([sys.executable, str(ROOT / "scripts" / simulation)],
                               cwd=ROOT, check=False).returncode
         if code:
             return code
-    print(f"\nAll {len(checks) + int(args.simulation)} RTL commands passed.", flush=True)
+    print(f"\nAll {len(checks) + len(simulations)} RTL commands passed.", flush=True)
     return 0
 
 

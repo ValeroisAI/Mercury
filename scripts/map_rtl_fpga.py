@@ -19,6 +19,11 @@ _DOT_DEPENDENCIES = (
     "mercury_stme_group_sum",
     "mercury_stme_boundary_accumulator",
 )
+_SRAM_DEPENDENCIES = ("mercury_sram_arbiter", "mercury_sram_payload")
+CLUSTER_DEPENDENCIES = (
+    *_SRAM_DEPENDENCIES, "mercury_sram_bram", "mercury_dma_tokens",
+    "mercury_fp8_product", "mercury_fp32_add_pipe", "mercury_fp32_fma_pipe",
+)
 _BLOCKS = {
     "mercury_fp8_product": (),
     "mercury_fp32_add_rne": (),
@@ -30,7 +35,9 @@ _BLOCKS = {
     "mercury_stme_scaled_fp8_dot": (*_DOT_DEPENDENCIES, "mercury_stme_fp8_dot"),
     "mercury_dma_tokens": (),
     "mercury_sram_arbiter": (),
-    "mercury_sram_bram": ("mercury_sram_arbiter", "mercury_sram_payload"),
+    "mercury_sram_bram": _SRAM_DEPENDENCIES,
+    "mercury_fpga_cluster": CLUSTER_DEPENDENCIES,
+    "mercury_fpga_cluster_board_test": (*CLUSTER_DEPENDENCIES, "mercury_fpga_cluster"),
 }
 
 
@@ -56,6 +63,7 @@ def _map(executable: Path, top: str, env: dict[str, str], path: Path) -> dict[st
         "lut_primitives": sum(n for cell, n in cells.items() if cell.startswith("LUT")),
         "flip_flops": sum(n for cell, n in cells.items() if cell.startswith("FD")),
         "dsp_primitives": sum(n for cell, n in cells.items() if cell.startswith("DSP")),
+        "block_ram_primitives": sum(n for cell, n in cells.items() if cell.startswith("RAMB")),
         "cells_by_type": cells,
     }
 
