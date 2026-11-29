@@ -1,14 +1,12 @@
 # Mercury-1
 
-Mercury-1 is an open-source RISC-V GPU design for AI training, with runnable FP8 kernels, a functional virtual machine, and a scalar FPGA cluster prototype in SystemVerilog.
+Mercury-1 is an open-source, pre-silicon RISC-V GPU design for AI training. Explore its custom ISA in MercuryVM, reproduce the architecture models, or simulate the scalar FP8 cluster in SystemVerilog.
 
-> **Pre-silicon design.** Throughput, cost, and power figures come from design targets, analytical models, and CPU simulations.
+[Quickstart](#quickstart) · [FPGA milestone](#fpga-milestone) · [Architecture](#architecture) · [Simulation results](#simulation-results) · [RTL evidence](#rtl-evidence)
 
-[Quickstart](#quickstart) · [Architecture](#architecture) · [Simulation results](#simulation-results) · [RTL evidence](#rtl-evidence) · [Silicon readiness](./docs/verification/silicon-readiness.md)
+[![Mercury-1 scalar FPGA prototype. FP8 compute reads from and writes back to banked BRAM, then signals DMA completion. Eight simulated dot products matched the Python reference bit for bit across 6,400 FP8 input pairs. The board self-test took 1,593 simulated cycles. Physical board validation is pending.](./assets/mercury-1-fpga-update.png)](#fpga-milestone)
 
-![Mercury-1D concept render showing two compute chiplets on an accelerator module](./assets/mercury-1-hero.jpg)
-
-**Mercury-1D design targets:** 1,152 dense BF16 TFLOPS · 2,304 dense FP8 TFLOPS · 144 GB GDDR7 ECC. Estimated hardware-only BOM: **$2,456** (excluding NRE).
+**Project status:** The scalar FPGA cluster passed RTL simulation and UltraScale+ synthesis mapping. Physical board validation is pending. GPU throughput, power, and cost figures are design targets or model estimates.
 
 ## Quickstart
 
@@ -49,9 +47,30 @@ python scripts/generate_charts.py
 python scripts/export_dashboard_data.py
 ```
 
+## FPGA milestone
+
+The scalar cluster runs one grouped FP8 dot product at a time. It reads operands from **64 KiB of banked block RAM**, writes the FP32 result back to memory, and signals DMA completion on that write.
+
+| Check | Result |
+| :--- | :--- |
+| RTL vs. Python | Eight dot products matched bit for bit across 6,400 FP8 input pairs and lengths from 128 to 4,096. |
+| Board self-test in RTL simulation | Two 128-term groups produced the expected FP32 result. The self-test reached `done=1, pass=1` after 1,593 simulated cycles from reset release. |
+| Yosys UltraScale+ mapping | 3,046 LUTs, 1,064 flip-flops, 3 DSPs, and 16 block RAMs for the scalar cluster. |
+
+Run the simulation checks with Icarus Verilog (`iverilog` and `vvp` on PATH).
+
+```sh
+python scripts/check_fpga_cluster_rtl.py
+python scripts/check_fpga_cluster_oracle.py
+```
+
+The next milestone is board-specific placement, routing, and a physical run of the self-test.
+
+[Reproduction steps and host interface](./docs/verification/fpga-cluster.md) · [FPGA resource breakdown](./docs/verification/fpga-mapping.md) · [Silicon readiness plan](./docs/verification/silicon-readiness.md)
+
 ## Architecture
 
-Mercury-1 uses one 453.8 mm² TSMC N4P compute die design across both products, with 84 fabricated and 76 active SCCs per die. The single-die 1S is a PCIe card. The dual-die 1D pairs two dies over a 1.2 TB/s bidirectional organic UCIe-S bridge inside an **Extended OAM-L (140×185 mm)** liquid-cooled module (courtyard screening rejects 102×165 mm OAM v1.5 at 81.5% / 95.3% fill and 102×170 mm OAM r2.0 at 79.1% / 92.5% fill with 48 clamshell GDDR7 packages, while keeping a 96 GB / 32-chip OAM v1.5 configuration as a standard-slot fallback).
+Mercury-1 uses one 453.8 mm² TSMC N4P compute-die design with 84 fabricated and 76 active SCCs per die. The 1S is a single-die PCIe card. The 1D pairs two dies over a 1.2 TB/s bidirectional organic UCIe-S bridge in a 140 × 185 mm liquid-cooled Extended OAM-L module.
 
 | Design target | 1S (PCIe) | 1D (Extended OAM-L) |
 | :--- | ---: | ---: |
@@ -69,6 +88,13 @@ Mercury-1 uses one 453.8 mm² TSMC N4P compute die design across both products, 
 - **Scale-out.** Mercury-1D targets four 400GbE RoCEv2 ports (200 GB/s nominal unidirectional line rate), with 600 GB/s per direction between its two dies over UCIe-S.
 
 [Architecture spec](./docs/architecture/mercury-1-spec.md) · [ISA and software stack](./docs/architecture/isa-and-software-stack.md) · [Research and pricing assumptions](./docs/research/riscv-open-gpu-landscape.md)
+
+<details>
+<summary>View the Mercury-1D concept render</summary>
+
+![Mercury-1D concept render showing two compute chiplets on an accelerator module](./assets/mercury-1-hero.jpg)
+
+</details>
 
 <details>
 <summary>Compare modeled targets with H100, B200, and Tenstorrent Blackhole</summary>
@@ -97,32 +123,67 @@ Mercury figures are modeled design targets and pre-silicon estimates. Commercial
 All charts below are generated directly from the Python simulators (`scripts/generate_charts.py`), with scenario assumptions and sensitivity bounds recorded in [the qualification report](./docs/verification/qualification-report.md).
 
 ### Compute, BOM and NRE economics
-![Compute Output vs NRE Economics](./assets/charts/01_tflops_vs_bom_frontier.png)
+
 - **Peak targets:** Mercury-1D targets 1,152 dense BF16 TFLOPS and 2,304 dense FP8 TFLOPS (H100 reference: 989 / 1,979 TFLOPS).
 - **Hardware BOM and NRE.** A $2,456 hardware-only BOM plus $85M in modeled NRE at a 45% gross margin yields $19,920 per card at 10k units. The modeled price drops below $10k at 27,924 units and $8k at 43,725, then reaches $6,011 at 100k and $5,084 at 250k. The 10k-unit campaign costs $0.1013 per million tokens in the model, above the B200 reference of $0.0947.
 
+<details>
+<summary>View compute and NRE chart</summary>
+
+![Compute Output vs NRE Economics](./assets/charts/01_tflops_vs_bom_frontier.png)
+
+</details>
+
 ### Cooling and fault response
-![Electro-Thermal Transient Qualification](./assets/charts/02_thermal_transient_torture.png)
+
 - **Liquid cold plate at 35°C:** Holds 1.85 GHz at 54.6°C die junction and 68.0°C backside GDDR7 temperature (639 W chip / 680 W board power).
 - **4U air cooling at 35°C:** Crosses the 85°C GDDR7 double-refresh threshold (`2× tREFI`) and throttles via closed-loop DVFS.
 - **Cooling fault at 120 s:** Simulated PMU trips `PROCHOT` after a 96.1°C die peak and clamps safely to 0.40 GHz and 117 W chip power.
 
+<details>
+<summary>View cooling and fault-response chart</summary>
+
+![Electro-Thermal Transient Qualification](./assets/charts/02_thermal_transient_torture.png)
+
+</details>
+
 ### FP8 accuracy, training validation and SRAM crossbar
-![STME Block-FP8 Accuracy, PyTorch Parity and Cycle Trace](./assets/charts/03_fp8_accuracy_and_sram_roofline.png)
+
 - **Long-K outlier matmul:** `m.mma.fp8.blk` cuts relative L2 error by **18.0×** at `K=1024` (`5.83e-5` vs. `1.05e-3`) and **42.0×** at `K=4096` (`2.46e-5` vs. `1.03e-3`) versus 14-bit truncated accumulation.
 - **Multi-seed PyTorch validation.** Across three seeds and four activation distributions, Mercury’s first-step gradients stayed closer to the FP8 exact-accumulation control in 12 of 12 runs. Downstream requantization can amplify those differences. Quantization dominated end-to-end drift, and Mercury had lower full update drift than the Hopper approximation in 7 of 12 runs. [Reproduce the synthetic experiment](./docs/verification/fp8-training-validation.md).
 - **Cycle-level architectural crossbar & A-multicast:** On `128×128`, XOR SRAM bank swizzling delivers **1,723.5 TFLOPS** (74.8% FP8 peak, 13.47 TB/s SRAM) vs. **60.4 TFLOPS** unswizzled (28.5× collapse onto 2 of 64 banks); widening to **`256×128` with an `8×19` A-operand multicast tree** lifts throughput to **2,022.0 TFLOPS** (87.8% peak, +17.3%) while reducing Shared SRAM reads 11.62 → 4.36 TB/s. Hot `>=85°C 2× tREFI` costs `-2.6%` (1,679.4 TFLOPS); 10% cross-die UCIe spill costs `-19.2%` (1,393.3 TFLOPS). The [RTL evidence](#rtl-evidence) covers the SRAM arbiter and payload path alongside the FP8, FP32, and DMA prototypes.
 
+<details>
+<summary>View FP8 accuracy and SRAM chart</summary>
+
+![STME Block-FP8 Accuracy, PyTorch Parity and Cycle Trace](./assets/charts/03_fp8_accuracy_and_sram_roofline.png)
+
+</details>
+
 ### Cluster scaling, fabric placement and training cost
-![Cluster Scaling, 1T-Token TCO and ISA VM](./assets/charts/04_cluster_scaling_and_tco.png)
+
 - **Intra-card TP=2 + FSDP:** Using 600 GB/s/dir UCIe-S for `TP=2` plus `4×400GbE` for FSDP yields **43.4% MFU (0.4% exposed comm)** on 8× Mercury-1D (19,031 tok/s), while 16× Mercury-1D fits full 16 B/param FP32 AdamW with 68.9 GiB/GPU headroom (38,055 tok/s).
 - **Leaf/spine ring placement ([`docs/verification/fabric-sensitivity.md`](./docs/verification/fabric-sensitivity.md), fixed 55.0 s compute budget):** Across a 64-card 2:1 oversubscribed Ethernet fabric under FSDP2 `reshard_after_forward=True` (omitting packet queues, ECMP, and PFC), `leaf_major` placement exposes **0.58%** communication (`1` busiest leaf edge, 35.3 TB inter-leaf traffic) versus **2.65%** (`8` busiest edges, 282.2 TB) when striped across leaves; deferring gradient reduction (`reduce_each_microbatch=False`) drops `leaf_major` exposure to **0.31%** at +137.8 GB of retained BF16 gradients per card before activations/optimizer state (no VRAM fit implied).
 - **1-trillion-token 70B FP8 pretraining (64 GPUs, PUE 1.25 at $0.08/kWh).** Mercury-1D models **$0.0395 per million tokens** with NRE amortized over 100,000 units. The hardware baseline excluding NRE is **$0.0337 per million tokens** ($33,672 total over 76.0 days). The modeled references are **$0.1726** for H100 and **$0.0947** for B200 per million tokens. [Qualification report](./docs/verification/qualification-report.md)
 - **Honest workload boundary:** Single-stream **`Batch=1` 70B decode** is GDDR7-bandwidth bound at **36.0 tok/s** (vs. 56.2 on H200 and 93.7 on B200); Mercury-1 is built for AI training and batched inference.
 
+<details>
+<summary>View cluster scaling and TCO chart</summary>
+
+![Cluster Scaling, 1T-Token TCO and ISA VM](./assets/charts/04_cluster_scaling_and_tco.png)
+
+</details>
+
 ### Dual-chiplet floorplan and Extended OAM-L courtyard
-![Mercury-1 Silicon Floorplan and Extended OAM-L Topology](./assets/charts/05_mercury_1d_chiplet_floorplan.png)
+
 - **PCB courtyard screen (`physical_bom.py`):** Standard 102×165 mm OAM v1.5 (81.5% top / 95.3% bottom fill) and 102×170 mm OAM r2.0 (79.1% / 92.5%) fail edge-clearance and `<75%` routing allowance checks with 48 clamshell GDDR7 packages. **Extended OAM-L (140×185 mm)** passes at 53.0% top / 61.9% bottom fill (`32.0 mm` max trace), with 96 GB / 32-chip OAM (`69.4% / 68.2%`) and 72 GB PCIe (`27.2% / 18.8%`) verified as compliant alternatives.
+
+<details>
+<summary>View chiplet floorplan</summary>
+
+![Mercury-1 Silicon Floorplan and Extended OAM-L Topology](./assets/charts/05_mercury_1d_chiplet_floorplan.png)
+
+</details>
 
 ## Example: FP8 attention tile
 
@@ -175,7 +236,7 @@ Use `--exhaustive --fpga` for the full FP8 product sweep, the 128-term group che
 
 Add `--simulation` with Icarus Verilog on `PATH` to run the [full-load SRAM simulation](./docs/verification/sram-payload-rtl.md#full-load-simulation). Eight continuously active requesters targeting one ready bank sustained **one read per cycle**, with **at most seven ungranted cycles** per requester between grants. A bank ready every fourth cycle sustained **0.25 reads per cycle** with up to **31 ungranted cycles**. Both cases used a one-cycle macro model.
 
-The same flag runs the [cluster simulations](./docs/verification/fpga-cluster.md#reproduce), including a two-group FPGA self-test that reached `done=1, pass=1` after **1,593 simulated cycles** from reset release.
+The same flag runs the [scalar FPGA cluster simulations](#fpga-milestone).
 
 ![Mercury SRAM full-load RTL results. Four reads per cycle across four or eight banks, two across two banks, and one across a single ready bank.](./assets/charts/sram-full-load.png)
 
@@ -202,7 +263,7 @@ The same flag runs the [cluster simulations](./docs/verification/fpga-cluster.md
 ## Current scope & not yet built
 
 - **Verified in this repository.** The Python suite covers the yield and thermal models, PCB courtyard and NRE estimates, fabric sensitivity, crossbar timing, multi-seed FP8 validation, and the `Xmer*` assembler and VM. RTL checks cover scalar FP8 arithmetic, group scheduling, SRAM bank arbitration, the DMA token lifecycle, and an integrated scalar FPGA datapath.
-- **Not yet built (next engineering milestones):**
+- **Next engineering milestones**
   - Board-specific FPGA timing and bring-up, plus a tiled SCC with hardware `Xmer*` execution.
   - Full GPU RTL, including ASIC SRAM macros, ECC, STME/RVV datapaths, and system-level RTL simulation.
   - TSMC N4P physical place-and-route, static timing analysis (STA) closure at 1.85 GHz, and IR-drop signoff.
