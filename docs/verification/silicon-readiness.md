@@ -1,6 +1,6 @@
 # Mercury-1 Silicon Readiness & Pre-Silicon Evidence Gates
 
-> **Pre-silicon evidence.** Mercury-1 currently has runnable architectural models and verified standalone RTL blocks. The gates below track the path to a single-cluster FPGA prototype, integrated N4P implementation, and Extended OAM-L board validation.
+> **Pre-silicon evidence.** Mercury-1 has runnable architectural models, standalone RTL checks, and a [simulated scalar FPGA cluster](./fpga-cluster.md). The gates below track the path to a tiled FPGA cluster, integrated N4P implementation, and Extended OAM-L board validation.
 
 ---
 
@@ -19,7 +19,7 @@
 
 ## 2. Gate P1: Pipeline Latency, Timing Closure, Area & FPGA Partitioning
 
-Current standalone RTL blocks prove logical structure in Yosys `0.71` (`0` check errors), **not physical timing or chip-level area**:
+Yosys `0.71` checks the logical structure of the RTL. Physical timing and chip-level area are open gates.
 
 1. **STME Datapath Partitioning (`mercury_fp8_product.sv`, `mercury_fp32_add_*.sv`, `mercury_stme_*.sv`):**
    - **Verified Distinction Today:**
@@ -33,6 +33,7 @@ Current standalone RTL blocks prove logical structure in Yosys `0.71` (`0` check
    - **Payload prototype:** The [banked payload interface](./sram-payload-rtl.md) with a word-wide return tree passes structural checks at `8×64×512`. A requester has one read slot and can accept its next command after the response is consumed. The macro adaptor must return each read at least one cycle after acceptance and discard or drain old work on reset.
    - **Exit Gate G1c (SRAM payload and write visibility):** Register SRAM commands and widen read tracking to multiple tagged requests. Attach SRAM macros and ECC, then check that final write visibility precedes DMA completion under bank stalls, resets, address hazards, and clock-domain crossings.
 3. **FPGA Emulation Feasibility Gate (`fpga-mapping.md` vs. Target FPGA Silicon):**
+   - **Scalar integration evidence:** The [64 KiB scalar cluster](./fpga-cluster.md) executes grouped FP8 dots from banked BRAM and makes its result visible before token retirement. Its self-test and host interface pass RTL simulation and UltraScale+ primitive mapping. Device routing and physical execution are pending.
    - **Target device resources:** AMD lists `4,085,760` CLB LUTs for the VU19P and `8,460,288` LUTs for the VP1902. Raw BRAM and URAM total about `174` and `900` decimal Mbit respectively, calculated from the documented block counts and sizes. [AMD DS890, table 15](https://docs.amd.com/api/khub/documents/dGU6Y~1b8XPqDFk5ulti6g/content) · [AMD DS950, Versal Premium summary](https://docs.amd.com/api/khub/documents/BY0FMkLH05y85Nwu4GmWsw/content)
    - **Full-die memory budget:** The [out-of-context mapping](./fpga-mapping.md) counts primitives for individual RTL blocks. Even the active-only per-die capacity of `192 MB` Shared Tensor SRAM plus `38 MiB` L1/RF requires about `1,855` decimal Mbit. That is about `2.06×` the raw VP1902 BRAM and URAM capacity, before allocation overhead and routing. A reduced FPGA configuration must scale the memory and compute dimensions.
    - **Exit Gate G1d (Implementable FPGA Target):** Map a **scaled single-cluster (`1–4` SCCs + `1–4 MB` BRAM/URAM + PCIe DMA + 1 GDDR/DDR channel)** bitstream onto VU19P/VP1902 at `100–250 MHz` (matching Georgia Tech `Vortex` / Tsinghua `Ventus` FPGA precedents in [the landscape audit](../research/riscv-open-gpu-landscape.md)), running compiled `Xmer*` ELF binaries end-to-end before multi-FPGA or ASIC tape-out freeze.

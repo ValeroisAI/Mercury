@@ -1,6 +1,6 @@
 # Mercury-1
 
-Mercury-1 is an open-source RISC-V GPU design for AI training, with runnable FP8 kernels, a functional virtual machine, and SystemVerilog prototypes.
+Mercury-1 is an open-source RISC-V GPU design for AI training, with runnable FP8 kernels, a functional virtual machine, and a scalar FPGA cluster prototype in SystemVerilog.
 
 > **Pre-silicon design.** Throughput, cost, and power figures come from design targets, analytical models, and CPU simulations.
 
@@ -163,6 +163,7 @@ All charts below are generated directly from the Python simulators (`scripts/gen
 | [DMA tokens](./docs/verification/dma-token-rtl.md) | Bounded checks for generation-tagged completion and acquisition |
 | [Banked SRAM payload](./docs/verification/sram-payload-rtl.md) | Full-size simulation with eight saturated requesters and 512-bit lines, plus bounded checks for same-cycle turnover, byte masks, stalls, and reset |
 | [FPGA SRAM integration](./docs/verification/sram-bram-validation.md) | Four banks with 16 KiB total, mapping to four UltraScale+ block RAM primitives, and a simulated on-board self-test covering all 2,048 lines |
+| [Scalar FPGA compute cluster](./docs/verification/fpga-cluster.md) | FP8 dot execution through 64 KiB of banked BRAM with DMA completion after writeback. Eight dots matched the Python model bit for bit, covering 6,400 FP8 pairs and lengths from 128 to 4,096. |
 
 With Yosys on PATH, run the [RTL regression](./scripts/check_rtl.py) from the repository root:
 
@@ -170,9 +171,11 @@ With Yosys on PATH, run the [RTL regression](./scripts/check_rtl.py) from the re
 python scripts/check_rtl.py
 ```
 
-Use `--exhaustive --fpga` for the full FP8 product sweep, the 128-term group check, and UltraScale+ primitive mapping for eleven RTL tops. Generic logic depth and FPGA primitive counts are synthesis results. Physical timing is a separate [readiness gate](./docs/verification/silicon-readiness.md).
+Use `--exhaustive --fpga` for the full FP8 product sweep, the 128-term group check, and UltraScale+ primitive mapping for thirteen RTL tops. Generic logic depth and FPGA primitive counts are synthesis results. Physical timing is a separate [readiness gate](./docs/verification/silicon-readiness.md).
 
 Add `--simulation` with Icarus Verilog on `PATH` to run the [full-load SRAM simulation](./docs/verification/sram-payload-rtl.md#full-load-simulation). Eight continuously active requesters targeting one ready bank sustained **one read per cycle**, with **at most seven ungranted cycles** per requester between grants. A bank ready every fourth cycle sustained **0.25 reads per cycle** with up to **31 ungranted cycles**. Both cases used a one-cycle macro model.
+
+The same flag runs the [cluster simulations](./docs/verification/fpga-cluster.md#reproduce), including a two-group FPGA self-test that reached `done=1, pass=1` after **1,593 simulated cycles** from reset release.
 
 ![Mercury SRAM full-load RTL results. Four reads per cycle across four or eight banks, two across two banks, and one across a single ready bank.](./assets/charts/sram-full-load.png)
 
@@ -190,7 +193,7 @@ Add `--simulation` with Icarus Verilog on `PATH` to run the [full-load SRAM simu
 | [`pytorch_bridge.py`](./mercury_sim/pytorch_bridge.py) | Transformer parity, `AdamW`, multi-seed suite | [`test_training_validation.py`](./tests/test_training_validation.py) |
 | [`cluster_bench.py`](./mercury_sim/cluster_bench.py) | 10-scenario FSDP/TP/MoE, decode limit & TCO | [`test_cluster_bench.py`](./tests/test_cluster_bench.py) |
 | [`fabric.py`](./mercury_sim/fabric.py) | Leaf/spine ring FSDP2 placement sensitivity | [`test_fabric.py`](./tests/test_fabric.py) |
-| [`rtl/`](./rtl/) | SystemVerilog prototypes for FP8/FP32 arithmetic, STME scheduling, SRAM arbitration and data routing, and DMA token control | [RTL evidence](#rtl-evidence) |
+| [`rtl/`](./rtl/) | SystemVerilog prototypes for FP8/FP32 arithmetic, STME scheduling, SRAM and DMA control, and a scalar FPGA compute cluster | [RTL evidence](#rtl-evidence) |
 | [`mercury_isa/`](./mercury_isa/) | 32-bit `Xmer*` ISA, assembler & `MercuryVM` | [`test_mercury_isa.py`](./tests/test_mercury_isa.py) |
 | [`examples/kernels/`](./examples/kernels/) | Runnable `.masm` kernels (`12` & `168` cycles) | `run_isa_kernel_benchmarks()` |
 | [`dashboard/`](./dashboard/index.html) | Interactive Engineering Workbench (`DESIGN.md`) | [`export_dashboard_data.py`](./scripts/export_dashboard_data.py) |
@@ -198,9 +201,10 @@ Add `--simulation` with Icarus Verilog on `PATH` to run the [full-load SRAM simu
 
 ## Current scope & not yet built
 
-- **Verified in this repository.** The Python suite covers the yield and thermal models, PCB courtyard and NRE estimates, fabric sensitivity, crossbar timing, multi-seed FP8 validation, and the `Xmer*` assembler and VM. RTL checks cover scalar FP8 arithmetic, group scheduling, SRAM bank arbitration, and the DMA token lifecycle.
+- **Verified in this repository.** The Python suite covers the yield and thermal models, PCB courtyard and NRE estimates, fabric sensitivity, crossbar timing, multi-seed FP8 validation, and the `Xmer*` assembler and VM. RTL checks cover scalar FP8 arithmetic, group scheduling, SRAM bank arbitration, the DMA token lifecycle, and an integrated scalar FPGA datapath.
 - **Not yet built (next engineering milestones):**
-  - Full GPU and SCC RTL, including SRAM macros, data crossbars, ECC, STME/RVV datapaths, and system-level RTL simulation.
+  - Board-specific FPGA timing and bring-up, plus a tiled SCC with hardware `Xmer*` execution.
+  - Full GPU RTL, including ASIC SRAM macros, ECC, STME/RVV datapaths, and system-level RTL simulation.
   - TSMC N4P physical place-and-route, static timing analysis (STA) closure at 1.85 GHz, and IR-drop signoff.
   - IBIS/HSPICE signal-integrity signoff for 32 Gbps PAM3 clamshell GDDR7 channels and 400GbE SerDes.
   - Production LLVM codegen backend, Triton MLIR lowering passes, and Linux kernel / RoCEv2 user-mode driver.
